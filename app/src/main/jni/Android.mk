@@ -54,6 +54,8 @@ LOCAL_SRC_FILES := Main.cpp \
     KittyMemory/MemoryPatch.cpp \
     KittyMemory/MemoryBackup.cpp \
 	And64InlineHook/And64InlineHook.cpp \
+	GameData.cpp \
+	BNMUtils.cpp \
 
 LOCAL_STATIC_LIBRARIES := Keystone Dobby BNM
 

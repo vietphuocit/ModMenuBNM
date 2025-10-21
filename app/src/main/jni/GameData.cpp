@@ -1,6 +1,5 @@
 #include "GameData.h"
 #include "BNMUtils.h"
-#include <chrono>
 
 // ======================================
 // Global Variables Implementation
@@ -13,17 +12,21 @@ auto lastTimeUpdate = std::chrono::steady_clock::now();
 Vector3 currentPosition;
 bool isAutoFarm = false;
 bool isAutoHealing = false;
+bool isHealing = false;
 bool isAutoPickUp = false;
 int healHPPercent = 50;
 int healMPPercent = 50;
-void *UIMenuPlayer = nullptr;
 
 // ======================================
 // BNM Fields and Methods Implementation
 // ======================================
 
 // NetworkClient Class
-BNM::Field<Object> g_serverEnemy_Field;
+BNM::Field<void *> g_serverEnemy_Field;
+BNM::Field<void *> g_serverVatPhamRois_Field;
+
+// Component Class
+BNM::Method<void *> g_getTransform_Method;
 
 // Transform Class
 BNM::Method<Vector3> g_getPosition_Method;
@@ -38,6 +41,14 @@ BNM::Method<void> g_CopyTo_Method;
 
 // System::String Class
 BNM::Method<bool> g_Equals_Method;
+
+// PoolObjectManager Class
+BNM::Field<void *> g_poolObjectManagerInstance_Field;
+BNM::Method<void *> g_CreateMenuPlayer_Method;
+
+// UIMenuPlayer Class
+BNM::Method<void> g_SetInfo_Method;
+BNM::Method<void> g_ClickHoiMau_Method;
 
 // ======================================
 // Game Logic Functions Implementation
@@ -67,28 +78,56 @@ void moveTo(void *joystick, Vector3 pos1, Vector3 pos2) {
     SetFieldValue<Vector2>(joystick, "input", input);
 }
 
+std::vector<void *> convertDictionaryToVector(void *dictionary) {
+    std::vector<void *> result;
+    int count = g_get_Count_Method[dictionary]();
+    void *keys = g_get_Keys_Method[dictionary]();
+    BNM::Structures::Mono::Array<void *> *array =
+            BNM::Structures::Mono::Array<void *>::Create(count);
+    g_CopyTo_Method[keys](array, 0);
+    std::vector<void *> keyList = array->ToVector();
+    for (int i = 0; i < count; i++) {
+        void *key = keyList.at(i);
+        result.push_back(g_get_Item_Method[dictionary](key));
+    }
+    return result;
+}
+
 // ======================================
 // Hook Functions Implementation
 // ======================================
 
-void (*old_FixedUpdate_BNM)(Object *);
+void (*old_FixedUpdate_BNM)(void *);
 
-void FixedUpdate_BNM(Object *instance) {
+void FixedUpdate_BNM(void *instance) {
     auto now = std::chrono::steady_clock::now();
     auto elapsed = duration_cast<std::chrono::milliseconds>(now - lastTimeUpdate).count();
 
+    if (isAutoPickUp && elapsed > UPDATE_INTERVAL_MS) {
+        lastTimeUpdate = now;
+        void *serverVatPhamRois = nullptr;
+        BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverVatPhamRois_Field.GetInfo(),
+                                                &serverVatPhamRois);
+
+        if (serverVatPhamRois != nullptr) {
+            std::vector<void *> vatPhamRoiVector = convertDictionaryToVector(serverVatPhamRois);
+            for (const auto &vatPhamRoi: vatPhamRoiVector) {
+                void *transform = g_getTransform_Method[vatPhamRoi]();
+                Vector3 position = g_getPosition_Method[transform]();
+                LOGI("Picking up item at position: x=%f, y=%f", position.x, position.y);
+            }
+        }
+    }
+
     if (isAutoFarm && elapsed > UPDATE_INTERVAL_MS) {
-        Object *serverEnemy = nullptr;
+        lastTimeUpdate = now;
+        void *serverEnemy = nullptr;
         BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverEnemy_Field.GetInfo(), &serverEnemy);
+
         currentPosition =
                 GetFieldValue<Vector3>(instance, "PositionMove", Vector3(0.0f, 0.0f, 0.0f));
         if (serverEnemy != nullptr) {
-            int count = g_get_Count_Method[serverEnemy]();
-            void *keys = g_get_Keys_Method[serverEnemy]();
-            BNM::Structures::Mono::Array<void *> *array =
-                    BNM::Structures::Mono::Array<void *>::Create(count);
-            g_CopyTo_Method[keys](array, 0);
-            std::vector<void *> keyList = array->ToVector();
+            std::vector<void *> enemyVector = convertDictionaryToVector(serverEnemy);
 
             float minDistance = FLT_MAX;
             Vector3 nearestEnemy = {0.0f, 0.0f, 0.0f};
@@ -96,9 +135,7 @@ void FixedUpdate_BNM(Object *instance) {
             void *player = GetFieldValue<void *>(instance, "player", nullptr);
             void *myIdSocket = GetFieldValue<void *>(player, "IDSocket", nullptr);
 
-            for (int i = 0; i < count; i++) {
-                void *key = keyList.at(i);
-                void *charactor = g_get_Item_Method[serverEnemy](key);
+            for (const auto &charactor: enemyVector) {
                 bool isEnemy = GetFieldValue<bool>(charactor, "IsEnemy", false);
                 int32_t status = GetFieldValue<int32_t>(charactor, "status", 0);
                 void *objBongDuoiChan =
@@ -111,7 +148,35 @@ void FixedUpdate_BNM(Object *instance) {
                     break;
                 }
 
-                if (isEnemy && status == 0) {
+                if (isMe && isAutoHealing) {
+                    void *poke = GetFieldValue<void *>(charactor, "poke", nullptr);
+                    int currentHP = GetFieldValue<int>(poke, "CurHP", 0);
+                    int maxHP = GetFieldValue<int>(poke, "HP", 0);
+                    int currentMP = GetFieldValue<int>(poke, "CurMP", 0);
+                    int maxMP = GetFieldValue<int>(poke, "MP", 0);
+                    int hpPercent = (currentHP * 100) / maxHP;
+                    int mpPercent = (currentMP * 100) / maxMP;
+                    if (isHealing) {
+                        if (hpPercent == 100 && mpPercent == 100) {
+                            isHealing = false;
+                        }
+                    } else if (hpPercent <= healHPPercent || mpPercent <= healMPPercent) {
+                        isHealing = true;
+                        void *poolObjectManagerInstance = nullptr;
+                        BNM::PRIVATE_FieldUtils::GetStaticValue(
+                                g_poolObjectManagerInstance_Field.GetInfo(),
+                                &poolObjectManagerInstance);
+                        void *player = GetFieldValue<void *>(instance, "player", nullptr);
+                        void *aniT = GetFieldValue<void *>(player, "aniT", nullptr);
+                        void *UIMenuPlayerInstance =
+                                g_CreateMenuPlayer_Method[poolObjectManagerInstance](aniT);
+                        g_SetInfo_Method[UIMenuPlayerInstance](true, player);
+                        g_ClickHoiMau_Method[UIMenuPlayerInstance]();
+                        break;
+                    }
+                }
+
+                if (isEnemy && status == 0 && !isHealing) {
                     float distance = calculateDistance(currentPosition, position);
                     if (distance < minDistance && minDistance > 2.0f) {
                         minDistance = distance;
@@ -119,7 +184,8 @@ void FixedUpdate_BNM(Object *instance) {
                     }
                 }
             }
-            if (minDistance != FLT_MAX) {
+
+            if (minDistance != FLT_MAX && !isHealing) {
                 void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
                 moveTo(joystick, currentPosition, nearestEnemy);
             }
@@ -142,7 +208,8 @@ void OnBNMLoaded() {
     g_Equals_Method = GetMethodByName<bool>(stringClass, "Equals", 1);
 
     BNM::Class networkClientClass("", "NetworkClient", assembly);
-    g_serverEnemy_Field = GetField<Object>(networkClientClass, "serverEnemy");
+    g_serverEnemy_Field = GetField<void *>(networkClientClass, "serverEnemy");
+    g_serverVatPhamRois_Field = GetField<void *>(networkClientClass, "serverVatPhamRois");
 
     BNM::Class charactorClass("", "Charactor", assembly);
 
@@ -158,14 +225,29 @@ void OnBNMLoaded() {
             keyCollectionClass.GetGeneric({stringClass, charactorClass});
     g_CopyTo_Method = GetMethodByName<void>(keyCollection_String_Charactor_Class, "CopyTo", 2);
 
+    BNM::Class componentClass("UnityEngine", "Component", unityEngineCore);
+    g_getTransform_Method = GetMethodByName<void *>(componentClass, "get_transform", 0);
+
+    BNM::Class poolObjectManagerClass("", "PoolObjectManager", assembly);
+    g_poolObjectManagerInstance_Field = GetField<void *>(poolObjectManagerClass, "instance");
+    g_CreateMenuPlayer_Method =
+            GetMethodByName<void *>(poolObjectManagerClass, "CreateMenuPlayer", 1);
+
+    BNM::Class UIMenuPlayerClass("", "UIMenuPlayer", assembly);
+    g_SetInfo_Method = GetMethodByName<void>(UIMenuPlayerClass, "SetInfo", 2);
+    g_ClickHoiMau_Method = GetMethodByName<void>(UIMenuPlayerClass, "ClickHoiMau", 0);
+
     BNM::Class transformClass("UnityEngine", "Transform", unityEngineCore);
     g_getPosition_Method = GetMethodByName<Vector3>(transformClass, "get_position", 0);
+
+    BNM::Class gameManagerClass("", "GameManager", assembly);
+    g_playerInstance_Field = GetField<void *>(gameManagerClass, "player");
 
     BNM::Class controlsClass("", "Controls", assembly);
     auto fixedUpdate_Method = controlsClass.GetMethod("FixedUpdate", 0);
     if (InvokeHook(fixedUpdate_Method, FixedUpdate_BNM, old_FixedUpdate_BNM)) {
         LOGI(OBFUSCATE("BNM InvokeHook FixedUpdate success"));
     } else {
-        LOGI(OBFUSCATE("BNM InvokeHook FixedUpdate failed"));
+        LOGE(OBFUSCATE("BNM InvokeHook FixedUpdate failed"));
     }
 }

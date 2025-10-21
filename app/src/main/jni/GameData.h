@@ -1,15 +1,17 @@
 #pragma once
 
+#include <vector>
+#include <chrono>
 #include "Includes/Logger.h"
 #include "ByNameModding/include/BNM/Class.hpp"
 #include "ByNameModding/include/BNM/Method.hpp"
 #include "ByNameModding/include/BNM/Field.hpp"
 #include "ByNameModding/include/BNM/UnityStructures.hpp"
+#include "ByNameModding/src/private/Internals.hpp"
 
 // ======================================
 // Type Definitions
 // ======================================
-#define Object BNM::IL2CPP::Il2CppObject
 #define Vector3 BNM::Structures::Unity::Vector3
 #define Vector2 BNM::Structures::Unity::Vector2
 
@@ -33,17 +35,21 @@ extern const float JOYSTICK_MIN_MAGNITUDE;
 extern Vector3 currentPosition;
 extern bool isAutoFarm;
 extern bool isAutoHealing;
+extern bool isHealing;
 extern bool isAutoPickUp;
 extern int healHPPercent;
 extern int healMPPercent;
-extern void *UIMenuPlayer;
 
 // ======================================
 // BNM Fields and Methods
 // ======================================
 
 // NetworkClient Class
-extern BNM::Field<Object> g_serverEnemy_Field;
+extern BNM::Field<void *> g_serverEnemy_Field;
+extern BNM::Field<void *> g_serverVatPhamRois_Field;
+
+// Component Class
+extern BNM::Method<void *> g_getTransform_Method;
 
 // Transform Class
 extern BNM::Method<Vector3> g_getPosition_Method;
@@ -59,6 +65,14 @@ extern BNM::Method<void> g_CopyTo_Method;
 // System::String Class
 extern BNM::Method<bool> g_Equals_Method;
 
+// PoolObjectManager Class
+extern BNM::Field<void *> g_poolObjectManagerInstance_Field;
+extern BNM::Method<void *> g_CreateMenuPlayer_Method;
+
+// UIMenuPlayer Class
+extern BNM::Method<void> g_SetInfo_Method;
+extern BNM::Method<void> g_ClickHoiMau_Method;
+
 // ======================================
 // Function Declarations
 // ======================================
@@ -70,10 +84,12 @@ JoystickDirection calculateJoystickDirection(const Vector3 pos1, const Vector3 p
 
 void moveTo(void *joystick, Vector3 pos1, Vector3 pos2);
 
-// Hook Functions
-void FixedUpdate_BNM(Object *instance);
+std::vector<void *> convertDictionaryToVector(void *dictionary);
 
-extern void (*old_FixedUpdate_BNM)(Object *);
+// Hook Functions
+void FixedUpdate_BNM(void *instance);
+
+extern void (*old_FixedUpdate_BNM)(void *);
 
 // BNM Initialization
 void OnBNMLoaded();

@@ -6,7 +6,7 @@
 // ======================================
 
 uintptr_t il2cppBase;
-const int UPDATE_INTERVAL_MS = 100;
+const int UPDATE_INTERVAL_MS = 200;
 const float JOYSTICK_MIN_MAGNITUDE = 0.001f;
 auto lastTimeUpdate = std::chrono::steady_clock::now();
 Vector3 currentPosition;
@@ -14,6 +14,7 @@ bool isAutoFarm = false;
 bool isAutoHealing = false;
 bool isHealing = false;
 bool isAutoPickUp = false;
+bool isAutoSkill = false;
 int healHPPercent = 50;
 int healMPPercent = 50;
 
@@ -49,6 +50,12 @@ BNM::Method<void *> g_CreateMenuPlayer_Method;
 // UIMenuPlayer Class
 BNM::Method<void> g_SetInfo_Method;
 BNM::Method<void> g_ClickHoiMau_Method;
+
+// UIPlayerMenuAttack Class
+BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;
+
+// ItemUISkillAttack Class
+BNM::Method<void> g_ClickItemSkill_Method;
 
 // ======================================
 // Game Logic Functions Implementation
@@ -93,6 +100,24 @@ std::vector<void *> convertDictionaryToVector(void *dictionary) {
     return result;
 }
 
+void *getMyPetAndFilterEnemy(void *IDSocket, std::vector<void *> *charactorVector) {
+    void *myPet = nullptr;
+    for (int i = 0; i < charactorVector->size(); ++i) {
+        void *charactor = charactorVector->at(i);
+        void *idSocket = GetFieldValue<void *>(charactor, "IDSocket", nullptr);
+        bool isMe = g_Equals_Method[IDSocket](idSocket);
+        if (isMe) {
+            myPet = charactor;
+        }
+        bool isEnemy = GetFieldValue<bool>(charactor, "IsEnemy", false);
+        if (!isEnemy) {
+            charactorVector->erase(charactorVector->begin() + i);
+            --i;
+        }
+    }
+    return myPet;
+}
+
 // ======================================
 // Hook Functions Implementation
 // ======================================
@@ -102,6 +127,16 @@ void (*old_FixedUpdate_BNM)(void *);
 void FixedUpdate_BNM(void *instance) {
     auto now = std::chrono::steady_clock::now();
     auto elapsed = duration_cast<std::chrono::milliseconds>(now - lastTimeUpdate).count();
+
+    void *serverEnemy = nullptr;
+    BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverEnemy_Field.GetInfo(), &serverEnemy);
+    std::vector<void *> enemyVector = convertDictionaryToVector(serverEnemy);
+
+    currentPosition = GetFieldValue<Vector3>(instance, "PositionMove", Vector3(0.0f, 0.0f, 0.0f));
+    void *myPlayer = GetFieldValue<void *>(instance, "player", nullptr);
+    void *myIdSocket = GetFieldValue<void *>(myPlayer, "IDSocket", nullptr);
+    void *myPet = getMyPetAndFilterEnemy(myIdSocket, &enemyVector);
+    int32_t myStatus = GetFieldValue<int>(myPet, "status", 0);
 
     if (isAutoPickUp && elapsed > UPDATE_INTERVAL_MS) {
         lastTimeUpdate = now;
@@ -121,73 +156,65 @@ void FixedUpdate_BNM(void *instance) {
 
     if (isAutoFarm && elapsed > UPDATE_INTERVAL_MS) {
         lastTimeUpdate = now;
-        void *serverEnemy = nullptr;
-        BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverEnemy_Field.GetInfo(), &serverEnemy);
 
-        currentPosition =
-                GetFieldValue<Vector3>(instance, "PositionMove", Vector3(0.0f, 0.0f, 0.0f));
-        if (serverEnemy != nullptr) {
-            std::vector<void *> enemyVector = convertDictionaryToVector(serverEnemy);
-
-            float minDistance = FLT_MAX;
-            Vector3 nearestEnemy = {0.0f, 0.0f, 0.0f};
-
-            void *player = GetFieldValue<void *>(instance, "player", nullptr);
-            void *myIdSocket = GetFieldValue<void *>(player, "IDSocket", nullptr);
-
-            for (const auto &charactor: enemyVector) {
-                bool isEnemy = GetFieldValue<bool>(charactor, "IsEnemy", false);
-                int32_t status = GetFieldValue<int32_t>(charactor, "status", 0);
-                void *objBongDuoiChan =
-                        GetFieldValue<void *>(charactor, "objBongDuoiChan", nullptr);
-                Vector3 position = g_getPosition_Method[objBongDuoiChan]();
-                void *idSocket = GetFieldValue<void *>(charactor, "IDSocket", nullptr);
-                bool isMe = g_Equals_Method[myIdSocket](idSocket);
-
-                if (isMe && status != 0) {
-                    break;
+        if (myStatus == 0) {
+            // Auto Healing
+            if (isAutoHealing) {
+                void *poke = GetFieldValue<void *>(myPet, "poke", nullptr);
+                int currentHP = GetFieldValue<int>(poke, "CurHP", 0);
+                int maxHP = GetFieldValue<int>(poke, "HP", 0);
+                int currentMP = GetFieldValue<int>(poke, "CurMP", 0);
+                int maxMP = GetFieldValue<int>(poke, "MP", 0);
+                int hpPercent = (currentHP * 100) / maxHP;
+                int mpPercent = (currentMP * 100) / maxMP;
+                if (!isHealing && (hpPercent <= healHPPercent || mpPercent <= healMPPercent)) {
+                    isHealing = true;
+                    void *poolObjectManagerInstance = nullptr;
+                    BNM::PRIVATE_FieldUtils::GetStaticValue(g_poolObjectManagerInstance_Field.GetInfo(), &poolObjectManagerInstance);
+                    void *aniT = GetFieldValue<void *>(myPlayer, "aniT", nullptr);
+                    void *UIMenuPlayerInstance = g_CreateMenuPlayer_Method[poolObjectManagerInstance](aniT);
+                    g_SetInfo_Method[UIMenuPlayerInstance](true, myPlayer);
+                    g_ClickHoiMau_Method[UIMenuPlayerInstance]();
                 }
-
-                if (isMe && isAutoHealing) {
-                    void *poke = GetFieldValue<void *>(charactor, "poke", nullptr);
-                    int currentHP = GetFieldValue<int>(poke, "CurHP", 0);
-                    int maxHP = GetFieldValue<int>(poke, "HP", 0);
-                    int currentMP = GetFieldValue<int>(poke, "CurMP", 0);
-                    int maxMP = GetFieldValue<int>(poke, "MP", 0);
-                    int hpPercent = (currentHP * 100) / maxHP;
-                    int mpPercent = (currentMP * 100) / maxMP;
-                    if (isHealing) {
-                        if (hpPercent == 100 && mpPercent == 100) {
-                            isHealing = false;
-                        }
-                    } else if (hpPercent <= healHPPercent || mpPercent <= healMPPercent) {
-                        isHealing = true;
-                        void *poolObjectManagerInstance = nullptr;
-                        BNM::PRIVATE_FieldUtils::GetStaticValue(
-                                g_poolObjectManagerInstance_Field.GetInfo(),
-                                &poolObjectManagerInstance);
-                        void *player = GetFieldValue<void *>(instance, "player", nullptr);
-                        void *aniT = GetFieldValue<void *>(player, "aniT", nullptr);
-                        void *UIMenuPlayerInstance =
-                                g_CreateMenuPlayer_Method[poolObjectManagerInstance](aniT);
-                        g_SetInfo_Method[UIMenuPlayerInstance](true, player);
-                        g_ClickHoiMau_Method[UIMenuPlayerInstance]();
-                        break;
-                    }
-                }
-
-                if (isEnemy && status == 0 && !isHealing) {
-                    float distance = calculateDistance(currentPosition, position);
-                    if (distance < minDistance && minDistance > 2.0f) {
-                        minDistance = distance;
-                        nearestEnemy = position;
-                    }
+                if (isHealing && hpPercent == 100 && mpPercent == 100) {
+                    isHealing = false;
                 }
             }
 
-            if (minDistance != FLT_MAX && !isHealing) {
-                void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
-                moveTo(joystick, currentPosition, nearestEnemy);
+            // Move to nearest enemy
+            if (!isHealing) {
+                float minDistance = FLT_MAX;
+                Vector3 nearestEnemy = {0.0f, 0.0f, 0.0f};
+                for (const auto &charactor: enemyVector) {
+                    int32_t status = GetFieldValue<int32_t>(charactor, "status", 0);
+                    void *objBongDuoiChan = GetFieldValue<void *>(charactor, "objBongDuoiChan", nullptr);
+                    Vector3 position = g_getPosition_Method[objBongDuoiChan]();
+
+                    if (status == 0) {
+                        float distance = calculateDistance(currentPosition, position);
+                        if (distance < minDistance && distance > 0.5f) {
+                            minDistance = distance;
+                            nearestEnemy = position;
+                        }
+                    }
+                }
+                if (minDistance != FLT_MAX) {
+                    void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
+                    moveTo(joystick, currentPosition, nearestEnemy);
+                }
+            }
+        } else if (myStatus == 1 && isAutoSkill) {
+            // Use skill attack
+            void *instanceUIPlayerMenuAttack = nullptr;
+            BNM::PRIVATE_FieldUtils::GetStaticValue(g_UIPlayerMenuAttackInstance_Field.GetInfo(), &instanceUIPlayerMenuAttack);
+            void *skillAttacks = GetFieldValue<void *>(instanceUIPlayerMenuAttack, "skillAttacks", nullptr);
+            std::vector<void *> skillAttackVector = convertDictionaryToVector(skillAttacks);
+            for (const auto &skillAttack: skillAttackVector) {
+                int turn = GetFieldValue<int>(skillAttack, "turn", 0);
+                if (turn <= 0) {
+                    g_ClickItemSkill_Method[skillAttack]();
+                    break;
+                }
             }
         }
     }
@@ -240,8 +267,11 @@ void OnBNMLoaded() {
     BNM::Class transformClass("UnityEngine", "Transform", unityEngineCore);
     g_getPosition_Method = GetMethodByName<Vector3>(transformClass, "get_position", 0);
 
-    BNM::Class gameManagerClass("", "GameManager", assembly);
-    g_playerInstance_Field = GetField<void *>(gameManagerClass, "player");
+    BNM::Class UIPlayerMenuAttackClass("", "UIPlayerMenuAttack", assembly);
+    g_UIPlayerMenuAttackInstance_Field = GetField<void *>(UIPlayerMenuAttackClass, "instance");
+
+    BNM::Class itemUISkillAttackClass("", "ItemUISkillAttack", assembly);
+    g_ClickItemSkill_Method = GetMethodByName<void>(itemUISkillAttackClass, "ClickItemSkill", 0);
 
     BNM::Class controlsClass("", "Controls", assembly);
     auto fixedUpdate_Method = controlsClass.GetMethod("FixedUpdate", 0);

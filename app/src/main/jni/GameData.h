@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <chrono>
+#include <unistd.h>
 #include "Includes/Logger.h"
 #include "ByNameModding/include/BNM/Class.hpp"
 #include "ByNameModding/include/BNM/Method.hpp"
@@ -37,6 +38,7 @@ extern bool isAutoFarm;
 extern bool isAutoHealing;
 extern bool isHealing;
 extern bool isAutoPickUp;
+extern bool isAutoSkill;
 extern int healHPPercent;
 extern int healMPPercent;
 
@@ -72,6 +74,12 @@ extern BNM::Method<void *> g_CreateMenuPlayer_Method;
 // UIMenuPlayer Class
 extern BNM::Method<void> g_SetInfo_Method;
 extern BNM::Method<void> g_ClickHoiMau_Method;
+
+// UIPlayerMenuAttack Class
+extern BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;
+
+// ItemUISkillAttack Class
+extern BNM::Method<void> g_ClickItemSkill_Method;
 
 // ======================================
 // Function Declarations

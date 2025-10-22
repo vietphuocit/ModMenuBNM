@@ -19,11 +19,10 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
 
     const char *features[] = {
             OBFUSCATE("ButtonOnOff_Auto Farm"),
-            OBFUSCATE("Collapse_Auto Settings_False"),
-            OBFUSCATE("CollapseAdd_Toggle_Auto Nhặt"),
-            OBFUSCATE("CollapseAdd_Toggle_Auto Hồi máu"),
-            OBFUSCATE("CollapseAdd_SeekBar_% hồi HP_1_100_50"),
-            OBFUSCATE("CollapseAdd_SeekBar_% hồi MP_1_100_50"),
+            OBFUSCATE("Toggle_Auto Skill"),
+            OBFUSCATE("Toggle_Auto Hồi phục"),
+            OBFUSCATE("SeekBar_% hồi HP_1_100_50"),
+            OBFUSCATE("SeekBar_% hồi MP_1_100_50"),
             OBFUSCATE("99_Button_Debug"),
 //            OBFUSCATE("Toggle_No death"),
 //            OBFUSCATE("Button_Start Invcibility (30 sec duration)"),
@@ -92,7 +91,7 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featN
             break;
         }
         case 1: {
-            isAutoPickUp = boolean;
+            isAutoSkill = boolean;
             break;
         }
         case 2: {

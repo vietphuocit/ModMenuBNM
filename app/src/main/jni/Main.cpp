@@ -1,5 +1,6 @@
 #include <thread>
 #include <dlfcn.h>
+#include <regex>
 #include "Includes/Logger.h"
 #include "Includes/obfuscate.h"
 #include "Includes/Utils.hpp"
@@ -14,16 +15,29 @@
 
 #define targetLibName OBFUSCATE("libil2cpp.so")
 
+ElfScanner g_il2cppELF;
+
 jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     jobjectArray ret;
 
+    std::string radioMapOptions = "CollapseAdd_RadioButton_Chọn map auto_";
+    for (int i = 1; i < listMap.size(); ++i) {
+        radioMapOptions += splitString(listMap[i], ",").at(0);
+        if (i != listMap.size() - 1) {
+            radioMapOptions += ",";
+        }
+    }
+
     const char *features[] = {
             OBFUSCATE("ButtonOnOff_Auto Farm"),
-            OBFUSCATE("Toggle_Auto Skill"),
-            OBFUSCATE("Toggle_Auto Hồi phục"),
-            OBFUSCATE("SeekBar_% hồi HP_1_100_50"),
-            OBFUSCATE("SeekBar_% hồi MP_1_100_50"),
+            OBFUSCATE("Collapse_Cài đặt Auto_False"),
+            OBFUSCATE("CollapseAdd_Toggle_Auto Skill"),
+            OBFUSCATE("CollapseAdd_Toggle_Auto Hồi phục"),
+            OBFUSCATE("CollapseAdd_SeekBar_% hồi HP_1_100_50"),
+            OBFUSCATE("CollapseAdd_SeekBar_% hồi MP_1_100_50"),
+            radioMapOptions.c_str(),
             OBFUSCATE("99_Button_Debug"),
+//            OBFUSCATE("100_InputText_Debug text"),
 //            OBFUSCATE("Toggle_No death"),
 //            OBFUSCATE("Button_Start Invcibility (30 sec duration)"),
 //            OBFUSCATE("SeekBar_Score multiplier_1_100"),
@@ -84,6 +98,7 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
 
 void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featName, jint value,
              jlong Lvalue, jboolean boolean, jstring text) {
+    LOGI("Changes called: featNum=%d, value=%d, Lvalue=%lld, boolean=%d, text=%s", featNum, value, Lvalue, boolean, env->GetStringUTFChars(text, 0));
 
     switch (featNum) {
         case 0: {
@@ -106,13 +121,16 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featN
             healMPPercent = value;
             break;
         }
+        case 5: {
+            mapTrainIndex = value;
+            break;
+        }
         case 99: {
+
             break;
         }
     }
 }
-
-ElfScanner g_il2cppELF;
 
 void hack_thread() {
     LOGI(OBFUSCATE("pthread created"));

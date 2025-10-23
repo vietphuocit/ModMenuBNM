@@ -7,8 +7,10 @@
 
 uintptr_t il2cppBase;
 const int UPDATE_INTERVAL_MS = 200;
+const int AUTO_HEAL_INTERVAL_MS = 5000;
 const float JOYSTICK_MIN_MAGNITUDE = 0.001f;
 auto lastTimeUpdate = std::chrono::steady_clock::now();
+auto lastTimeClickHeal = std::chrono::steady_clock::now();
 Vector3 currentPosition;
 bool isAutoFarm = false;
 bool isAutoHealing = false;
@@ -17,6 +19,15 @@ bool isAutoPickUp = false;
 bool isAutoSkill = false;
 int healHPPercent = 50;
 int healMPPercent = 50;
+int mapTrainIndex = 1;
+std::vector<std::string> listMap = {
+        "Tp.Linh Thú,MapMain,MapMain,MapMain,-14,2,-14,2",
+        "Khu Ngoại Ô,KhuNgoaiO,KhuNgoaiO,KhuNgoaiO,4.96,2.61,11,-10",
+        "Làng Tân Thủ 0,LangTanThu0,LangTanThu0,LangTanThu0,0,8,0,8",
+        "Linh lâm,LinhLam0,Linh lâm,LangTanThu1,1.5,-15.0,-12.8,-6.5",
+        "Thảo nguyên,ThaoNguyen,Thảo nguyên,LangTanThu2,1.55,6.47,-12.88,5.09",
+        "Đường lên núi,DuongLenNui,Đường lên núi,LangTanThu0,0.71,1.49,1.11,-8.67",
+};
 
 // ======================================
 // BNM Fields and Methods Implementation
@@ -56,6 +67,14 @@ BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;
 
 // ItemUISkillAttack Class
 BNM::Method<void> g_ClickItemSkill_Method;
+
+// MapScenesManager Class
+BNM::Method<void> g_LoadScene5_Method;
+BNM::Method<void *> g_GetMapCurrent_Method;
+BNM::Field<void *> g_mapScenesManagerInstance_Field;
+
+// Object Class
+BNM::Method<BNM::Structures::Mono::String *> g_get_name_Method;
 
 // ======================================
 // Game Logic Functions Implementation
@@ -118,6 +137,58 @@ void *getMyPetAndFilterEnemy(void *IDSocket, std::vector<void *> *charactorVecto
     return myPet;
 }
 
+std::vector<std::string> splitString(const std::string &s, const std::string &delimiter) {
+    std::vector<std::string> tokens;
+    size_t start = 0;
+    size_t end = s.find(delimiter);
+
+    while (end != std::string::npos) {
+        tokens.push_back(s.substr(start, end - start));
+        start = end + delimiter.length();
+        end = s.find(delimiter, start);
+    }
+    tokens.push_back(s.substr(start, end - start)); // Add the last token
+    return tokens;
+}
+
+void changeMap(int mapIndex) {
+    auto domain = BNM::Internal::il2cppMethods.il2cpp_domain_get();
+    auto currentThread = BNM::Internal::il2cppMethods.il2cpp_thread_current(domain);
+
+    bool needDetach = false;
+    if (currentThread == nullptr) {
+        currentThread = BNM::Internal::il2cppMethods.il2cpp_thread_attach(domain);
+        needDetach = true;
+    }
+
+    void *mapScenesManagerInstance = nullptr;
+    BNM::PRIVATE_FieldUtils::GetStaticValue(g_mapScenesManagerInstance_Field.GetInfo(), &mapScenesManagerInstance);
+    if (mapScenesManagerInstance == nullptr) return;
+
+    std::vector<std::string> mapInfo = splitString(listMap[mapIndex], ",");
+
+    g_LoadScene5_Method[mapScenesManagerInstance](
+            BNM::CreateMonoString(mapInfo.at(1)),
+            BNM::CreateMonoString(mapInfo.at(2)),
+            BNM::CreateMonoString(mapInfo.at(3)),
+            Vector3(std::stof(mapInfo.at(4)), std::stof(mapInfo.at(5)), 0.0f),
+            Vector3(std::stof(mapInfo.at(6)), std::stof(mapInfo.at(7)), 0.0f)
+    );
+
+    if (needDetach)
+        BNM::Internal::il2cppMethods.il2cpp_thread_detach(currentThread);
+}
+
+
+std::string getCurrentNameMap() {
+    void *mapScenesManagerInstance = nullptr;
+    BNM::PRIVATE_FieldUtils::GetStaticValue(g_mapScenesManagerInstance_Field.GetInfo(), &mapScenesManagerInstance);
+    if (mapScenesManagerInstance == nullptr) return "";
+    void *currentMap = g_GetMapCurrent_Method[mapScenesManagerInstance]();
+    auto nameMap = g_get_name_Method[currentMap]();
+    return nameMap->str();
+}
+
 // ======================================
 // Hook Functions Implementation
 // ======================================
@@ -157,6 +228,9 @@ void FixedUpdate_BNM(void *instance) {
     if (isAutoFarm && elapsed > UPDATE_INTERVAL_MS) {
         lastTimeUpdate = now;
 
+        std::string currentMapName = getCurrentNameMap();
+        std::vector<std::string> mapInfo = splitString(listMap[mapTrainIndex], ",");
+
         if (myStatus == 0) {
             // Auto Healing
             if (isAutoHealing) {
@@ -167,14 +241,9 @@ void FixedUpdate_BNM(void *instance) {
                 int maxMP = GetFieldValue<int>(poke, "MP", 0);
                 int hpPercent = (currentHP * 100) / maxHP;
                 int mpPercent = (currentMP * 100) / maxMP;
-                if (!isHealing && (hpPercent <= healHPPercent || mpPercent <= healMPPercent)) {
+                if (!isHealing && currentMapName != "MapMain" && poke != nullptr && (hpPercent <= healHPPercent || mpPercent <= healMPPercent)) {
                     isHealing = true;
-                    void *poolObjectManagerInstance = nullptr;
-                    BNM::PRIVATE_FieldUtils::GetStaticValue(g_poolObjectManagerInstance_Field.GetInfo(), &poolObjectManagerInstance);
-                    void *aniT = GetFieldValue<void *>(myPlayer, "aniT", nullptr);
-                    void *UIMenuPlayerInstance = g_CreateMenuPlayer_Method[poolObjectManagerInstance](aniT);
-                    g_SetInfo_Method[UIMenuPlayerInstance](true, myPlayer);
-                    g_ClickHoiMau_Method[UIMenuPlayerInstance]();
+                    changeMap(0);
                 }
                 if (isHealing && hpPercent == 100 && mpPercent == 100) {
                     isHealing = false;
@@ -183,24 +252,28 @@ void FixedUpdate_BNM(void *instance) {
 
             // Move to nearest enemy
             if (!isHealing) {
-                float minDistance = FLT_MAX;
-                Vector3 nearestEnemy = {0.0f, 0.0f, 0.0f};
-                for (const auto &charactor: enemyVector) {
-                    int32_t status = GetFieldValue<int32_t>(charactor, "status", 0);
-                    void *objBongDuoiChan = GetFieldValue<void *>(charactor, "objBongDuoiChan", nullptr);
-                    Vector3 position = g_getPosition_Method[objBongDuoiChan]();
+                if (currentMapName != mapInfo.at(1)) {
+                    changeMap(mapTrainIndex);
+                } else {
+                    float minDistance = FLT_MAX;
+                    Vector3 nearestEnemy = {0.0f, 0.0f, 0.0f};
+                    for (const auto &charactor: enemyVector) {
+                        int32_t status = GetFieldValue<int32_t>(charactor, "status", 0);
+                        void *objBongDuoiChan = GetFieldValue<void *>(charactor, "objBongDuoiChan", nullptr);
+                        Vector3 position = g_getPosition_Method[objBongDuoiChan]();
 
-                    if (status == 0) {
-                        float distance = calculateDistance(currentPosition, position);
-                        if (distance < minDistance && distance > 0.5f) {
-                            minDistance = distance;
-                            nearestEnemy = position;
+                        if (status == 0) {
+                            float distance = calculateDistance(currentPosition, position);
+                            if (distance < minDistance && distance > 0.5f) {
+                                minDistance = distance;
+                                nearestEnemy = position;
+                            }
                         }
                     }
-                }
-                if (minDistance != FLT_MAX) {
-                    void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
-                    moveTo(joystick, currentPosition, nearestEnemy);
+                    if (minDistance != FLT_MAX) {
+                        void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
+                        moveTo(joystick, currentPosition, nearestEnemy);
+                    }
                 }
             }
         } else if (myStatus == 1 && isAutoSkill) {
@@ -272,6 +345,14 @@ void OnBNMLoaded() {
 
     BNM::Class itemUISkillAttackClass("", "ItemUISkillAttack", assembly);
     g_ClickItemSkill_Method = GetMethodByName<void>(itemUISkillAttackClass, "ClickItemSkill", 0);
+
+    BNM::Class mapScenesManagerClass("", "MapScenesManager", assembly);
+    g_mapScenesManagerInstance_Field = GetField<void *>(mapScenesManagerClass, "instance");
+    g_LoadScene5_Method = GetMethodByName<void>(mapScenesManagerClass, "LoadScene", 5);
+    g_GetMapCurrent_Method = GetMethodByName<void *>(mapScenesManagerClass, "GetMapCurrent", 0);
+
+    BNM::Class objectClass("UnityEngine", "Object", unityEngineCore);
+    g_get_name_Method = GetMethodByName<BNM::Structures::Mono::String *>(objectClass, "get_name", 0);
 
     BNM::Class controlsClass("", "Controls", assembly);
     auto fixedUpdate_Method = controlsClass.GetMethod("FixedUpdate", 0);

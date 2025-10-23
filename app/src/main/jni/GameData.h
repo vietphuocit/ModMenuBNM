@@ -41,6 +41,8 @@ extern bool isAutoPickUp;
 extern bool isAutoSkill;
 extern int healHPPercent;
 extern int healMPPercent;
+extern std::vector<std::string> listMap;
+extern int mapTrainIndex;
 
 // ======================================
 // BNM Fields and Methods
@@ -81,6 +83,14 @@ extern BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;
 // ItemUISkillAttack Class
 extern BNM::Method<void> g_ClickItemSkill_Method;
 
+// MapScenesManager Class
+extern BNM::Method<void> g_LoadScene5_Method;
+extern BNM::Method<void *> g_GetMapCurrent_Method;
+extern BNM::Field<void *> g_mapScenesManagerInstance_Field;
+
+// Object Class
+extern BNM::Method<BNM::Structures::Mono::String *> g_get_name_Method;
+
 // ======================================
 // Function Declarations
 // ======================================
@@ -93,6 +103,12 @@ JoystickDirection calculateJoystickDirection(const Vector3 pos1, const Vector3 p
 void moveTo(void *joystick, Vector3 pos1, Vector3 pos2);
 
 std::vector<void *> convertDictionaryToVector(void *dictionary);
+
+std::vector<std::string> splitString(const std::string &s, const std::string &delimiter);
+
+void changeMap(int mapIndex);
+
+std::string getCurrentNameMap();
 
 // Hook Functions
 void FixedUpdate_BNM(void *instance);

@@ -20,7 +20,7 @@ ElfScanner g_il2cppELF;
 jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     jobjectArray ret;
 
-    std::string radioMapOptions = "CollapseAdd_RadioButton_Chọn map auto_";
+    std::string radioMapOptions = "CollapseAdd_RadioButton_Chọn map auto_OFF,";
     for (int i = 1; i < listMap.size(); ++i) {
         radioMapOptions += splitString(listMap[i], ",").at(0);
         if (i != listMap.size() - 1) {
@@ -31,8 +31,9 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     const char *features[] = {
             OBFUSCATE("ButtonOnOff_Auto Farm"),
             OBFUSCATE("Collapse_Cài đặt Auto_False"),
-            OBFUSCATE("CollapseAdd_Toggle_Auto Skill"),
-            OBFUSCATE("CollapseAdd_Toggle_Auto Hồi phục"),
+            OBFUSCATE("CollapseAdd_Toggle_Auto nhặt"),
+            OBFUSCATE("CollapseAdd_Toggle_Auto skill"),
+            OBFUSCATE("CollapseAdd_Toggle_Auto hồi phục"),
             OBFUSCATE("CollapseAdd_SeekBar_% hồi HP_1_100_50"),
             OBFUSCATE("CollapseAdd_SeekBar_% hồi MP_1_100_50"),
             radioMapOptions.c_str(),
@@ -106,23 +107,27 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featN
             break;
         }
         case 1: {
-            isAutoSkill = boolean;
+            isAutoPickUp = boolean;
             break;
         }
         case 2: {
-            isAutoHealing = boolean;
+            isAutoSkill = boolean;
             break;
         }
         case 3: {
-            healHPPercent = value;
+            isAutoHealing = boolean;
             break;
         }
         case 4: {
-            healMPPercent = value;
+            healHPPercent = value;
             break;
         }
         case 5: {
-            mapTrainIndex = value;
+            healMPPercent = value;
+            break;
+        }
+        case 6: {
+            mapTrainIndex = value - 1;
             break;
         }
         case 99: {

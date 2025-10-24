@@ -6,11 +6,13 @@
 // ======================================
 
 uintptr_t il2cppBase;
-const int UPDATE_INTERVAL_MS = 200;
-const int AUTO_HEAL_INTERVAL_MS = 5000;
-const float JOYSTICK_MIN_MAGNITUDE = 0.001f;
+const int UPDATE_INTERVAL_MS = 100;
+const int MAX_TIME_HEAL_MS = 60000;
+const float JOYSTICK_MIN_MAGNITUDE = 0.5f;
+const float JOYSTICK_MIN_DISTANCE_MOVE = 0.5f;
+
 auto lastTimeUpdate = std::chrono::steady_clock::now();
-auto lastTimeClickHeal = std::chrono::steady_clock::now();
+auto lastTimeHeal = std::chrono::steady_clock::now();
 Vector3 currentPosition;
 bool isAutoFarm = false;
 bool isAutoHealing = false;
@@ -54,14 +56,6 @@ BNM::Method<void> g_CopyTo_Method;
 // System::String Class
 BNM::Method<bool> g_Equals_Method;
 
-// PoolObjectManager Class
-BNM::Field<void *> g_poolObjectManagerInstance_Field;
-BNM::Method<void *> g_CreateMenuPlayer_Method;
-
-// UIMenuPlayer Class
-BNM::Method<void> g_SetInfo_Method;
-BNM::Method<void> g_ClickHoiMau_Method;
-
 // UIPlayerMenuAttack Class
 BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;
 
@@ -90,6 +84,7 @@ JoystickDirection calculateJoystickDirection(const Vector3 pos1, const Vector3 p
     float vx = pos2.x - pos1.x;
     float vy = pos2.y - pos1.y;
     float magnitude = sqrtf(vx * vx + vy * vy);
+    LOGI("magnitude: %f", magnitude);
     if (magnitude < JOYSTICK_MIN_MAGNITUDE) {
         return {0.0f, 0.0f};
     }
@@ -179,7 +174,6 @@ void changeMap(int mapIndex) {
         BNM::Internal::il2cppMethods.il2cpp_thread_detach(currentThread);
 }
 
-
 std::string getCurrentNameMap() {
     void *mapScenesManagerInstance = nullptr;
     BNM::PRIVATE_FieldUtils::GetStaticValue(g_mapScenesManagerInstance_Field.GetInfo(), &mapScenesManagerInstance);
@@ -198,6 +192,11 @@ void (*old_FixedUpdate_BNM)(void *);
 void FixedUpdate_BNM(void *instance) {
     auto now = std::chrono::steady_clock::now();
     auto elapsed = duration_cast<std::chrono::milliseconds>(now - lastTimeUpdate).count();
+    auto elapsedHeal = duration_cast<std::chrono::milliseconds>(now - lastTimeHeal).count();
+
+    if (elapsedHeal > MAX_TIME_HEAL_MS && isHealing) {
+        isHealing = false;
+    }
 
     void *serverEnemy = nullptr;
     BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverEnemy_Field.GetInfo(), &serverEnemy);
@@ -208,22 +207,6 @@ void FixedUpdate_BNM(void *instance) {
     void *myIdSocket = GetFieldValue<void *>(myPlayer, "IDSocket", nullptr);
     void *myPet = getMyPetAndFilterEnemy(myIdSocket, &enemyVector);
     int32_t myStatus = GetFieldValue<int>(myPet, "status", 0);
-
-    if (isAutoPickUp && elapsed > UPDATE_INTERVAL_MS) {
-        lastTimeUpdate = now;
-        void *serverVatPhamRois = nullptr;
-        BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverVatPhamRois_Field.GetInfo(),
-                                                &serverVatPhamRois);
-
-        if (serverVatPhamRois != nullptr) {
-            std::vector<void *> vatPhamRoiVector = convertDictionaryToVector(serverVatPhamRois);
-            for (const auto &vatPhamRoi: vatPhamRoiVector) {
-                void *transform = g_getTransform_Method[vatPhamRoi]();
-                Vector3 position = g_getPosition_Method[transform]();
-                LOGI("Picking up item at position: x=%f, y=%f", position.x, position.y);
-            }
-        }
-    }
 
     if (isAutoFarm && elapsed > UPDATE_INTERVAL_MS) {
         lastTimeUpdate = now;
@@ -244,6 +227,7 @@ void FixedUpdate_BNM(void *instance) {
                 if (!isHealing && currentMapName != "MapMain" && poke != nullptr && (hpPercent <= healHPPercent || mpPercent <= healMPPercent)) {
                     isHealing = true;
                     changeMap(0);
+                    lastTimeHeal = now;
                 }
                 if (isHealing && hpPercent == 100 && mpPercent == 100) {
                     isHealing = false;
@@ -252,7 +236,7 @@ void FixedUpdate_BNM(void *instance) {
 
             // Move to nearest enemy
             if (!isHealing) {
-                if (currentMapName != mapInfo.at(1)) {
+                if (currentMapName != mapInfo.at(1) && mapTrainIndex != 0) {
                     changeMap(mapTrainIndex);
                 } else {
                     float minDistance = FLT_MAX;
@@ -264,29 +248,55 @@ void FixedUpdate_BNM(void *instance) {
 
                         if (status == 0) {
                             float distance = calculateDistance(currentPosition, position);
-                            if (distance < minDistance && distance > 0.5f) {
+                            if (distance < minDistance && distance > JOYSTICK_MIN_DISTANCE_MOVE) {
                                 minDistance = distance;
                                 nearestEnemy = position;
                             }
                         }
                     }
+                    LOGI("minDistance: %f", minDistance);
                     if (minDistance != FLT_MAX) {
                         void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
                         moveTo(joystick, currentPosition, nearestEnemy);
                     }
                 }
             }
-        } else if (myStatus == 1 && isAutoSkill) {
-            // Use skill attack
-            void *instanceUIPlayerMenuAttack = nullptr;
-            BNM::PRIVATE_FieldUtils::GetStaticValue(g_UIPlayerMenuAttackInstance_Field.GetInfo(), &instanceUIPlayerMenuAttack);
-            void *skillAttacks = GetFieldValue<void *>(instanceUIPlayerMenuAttack, "skillAttacks", nullptr);
-            std::vector<void *> skillAttackVector = convertDictionaryToVector(skillAttacks);
-            for (const auto &skillAttack: skillAttackVector) {
-                int turn = GetFieldValue<int>(skillAttack, "turn", 0);
-                if (turn <= 0) {
-                    g_ClickItemSkill_Method[skillAttack]();
-                    break;
+        } else if (myStatus == 1) {
+            if (isAutoSkill) {
+                // Use skill attack
+                void *instanceUIPlayerMenuAttack = nullptr;
+                BNM::PRIVATE_FieldUtils::GetStaticValue(g_UIPlayerMenuAttackInstance_Field.GetInfo(), &instanceUIPlayerMenuAttack);
+                void *skillAttacks = GetFieldValue<void *>(instanceUIPlayerMenuAttack, "skillAttacks", nullptr);
+                std::vector<void *> skillAttackVector = convertDictionaryToVector(skillAttacks);
+                for (const auto &skillAttack: skillAttackVector) {
+                    int turn = GetFieldValue<int>(skillAttack, "turn", 0);
+                    if (turn <= 0) {
+                        g_ClickItemSkill_Method[skillAttack]();
+                        break;
+                    }
+                }
+            }
+            if (isAutoPickUp) {
+                void *serverVatPhamRois = nullptr;
+                BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverVatPhamRois_Field.GetInfo(), &serverVatPhamRois);
+                if (serverVatPhamRois != nullptr) {
+                    std::vector<void *> vatPhamRoiVector = convertDictionaryToVector(serverVatPhamRois);
+                    float minDistance = FLT_MAX;
+                    Vector3 nearestItem = {0.0f, 0.0f, 0.0f};
+                    for (const auto &vatPhamRoi: vatPhamRoiVector) {
+                        void *transform = g_getTransform_Method[vatPhamRoi]();
+                        Vector3 position = g_getPosition_Method[transform]();
+                        position.y = position.y;
+                        float distance = calculateDistance(currentPosition, position);
+                        if (distance < minDistance) {
+                            minDistance = distance;
+                            nearestItem = position;
+                        }
+                    }
+                    if (minDistance != FLT_MAX) {
+                        void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
+                        moveTo(joystick, currentPosition, nearestItem);
+                    }
                 }
             }
         }
@@ -327,15 +337,6 @@ void OnBNMLoaded() {
 
     BNM::Class componentClass("UnityEngine", "Component", unityEngineCore);
     g_getTransform_Method = GetMethodByName<void *>(componentClass, "get_transform", 0);
-
-    BNM::Class poolObjectManagerClass("", "PoolObjectManager", assembly);
-    g_poolObjectManagerInstance_Field = GetField<void *>(poolObjectManagerClass, "instance");
-    g_CreateMenuPlayer_Method =
-            GetMethodByName<void *>(poolObjectManagerClass, "CreateMenuPlayer", 1);
-
-    BNM::Class UIMenuPlayerClass("", "UIMenuPlayer", assembly);
-    g_SetInfo_Method = GetMethodByName<void>(UIMenuPlayerClass, "SetInfo", 2);
-    g_ClickHoiMau_Method = GetMethodByName<void>(UIMenuPlayerClass, "ClickHoiMau", 0);
 
     BNM::Class transformClass("UnityEngine", "Transform", unityEngineCore);
     g_getPosition_Method = GetMethodByName<Vector3>(transformClass, "get_position", 0);

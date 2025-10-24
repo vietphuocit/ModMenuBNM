@@ -33,6 +33,7 @@ struct JoystickDirection {
 extern uintptr_t il2cppBase;
 extern const int UPDATE_INTERVAL_MS;
 extern const float JOYSTICK_MIN_MAGNITUDE;
+extern const float JOYSTICK_MIN_DISTANCE_MOVE;
 extern Vector3 currentPosition;
 extern bool isAutoFarm;
 extern bool isAutoHealing;
@@ -68,14 +69,6 @@ extern BNM::Method<void> g_CopyTo_Method;
 
 // System::String Class
 extern BNM::Method<bool> g_Equals_Method;
-
-// PoolObjectManager Class
-extern BNM::Field<void *> g_poolObjectManagerInstance_Field;
-extern BNM::Method<void *> g_CreateMenuPlayer_Method;
-
-// UIMenuPlayer Class
-extern BNM::Method<void> g_SetInfo_Method;
-extern BNM::Method<void> g_ClickHoiMau_Method;
 
 // UIPlayerMenuAttack Class
 extern BNM::Field<void *> g_UIPlayerMenuAttackInstance_Field;

@@ -102,38 +102,38 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj, jint featNum, jstring featN
     LOGI("Changes called: featNum=%d, value=%d, Lvalue=%lld, boolean=%d, text=%s", featNum, value, Lvalue, boolean, env->GetStringUTFChars(text, 0));
 
     switch (featNum) {
-        case 0: {
-            isAutoFarm = boolean;
-            break;
-        }
-        case 1: {
-            isAutoPickUp = boolean;
-            break;
-        }
-        case 2: {
-            isAutoSkill = boolean;
-            break;
-        }
-        case 3: {
-            isAutoHealing = boolean;
-            break;
-        }
-        case 4: {
-            healHPPercent = value;
-            break;
-        }
-        case 5: {
-            healMPPercent = value;
-            break;
-        }
-        case 6: {
-            mapTrainIndex = value - 1;
-            break;
-        }
-        case 99: {
-
-            break;
-        }
+//        case 0: {
+//            isAutoFarm = boolean;
+//            break;
+//        }
+//        case 1: {
+//            isAutoPickUp = boolean;
+//            break;
+//        }
+//        case 2: {
+//            isAutoSkill = boolean;
+//            break;
+//        }
+//        case 3: {
+//            isAutoHealing = boolean;
+//            break;
+//        }
+//        case 4: {
+//            healHPPercent = value;
+//            break;
+//        }
+//        case 5: {
+//            healMPPercent = value;
+//            break;
+//        }
+//        case 6: {
+//            mapTrainIndex = value - 1;
+//            break;
+//        }
+//        case 99: {
+//
+//            break;
+//        }
     }
 }
 

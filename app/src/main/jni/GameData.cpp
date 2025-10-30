@@ -15,13 +15,13 @@ auto lastTimeUpdate = std::chrono::steady_clock::now();
 auto lastTimeHeal = std::chrono::steady_clock::now();
 Vector3 currentPosition;
 bool isAutoFarm = false;
-bool isAutoHealing = false;
+bool isAutoHealing = true;
 bool isHealing = false;
 bool isAutoPickUp = false;
 bool isAutoSkill = false;
 int healHPPercent = 50;
 int healMPPercent = 50;
-int mapTrainIndex = 1;
+int mapTrainIndex = 2;
 std::vector<std::string> listMap = {
         "Tp.Linh Thú,MapMain,MapMain,MapMain,-14,2,-14,2",
         "Khu Ngoại Ô,KhuNgoaiO,KhuNgoaiO,KhuNgoaiO,4.96,2.61,11,-10",
@@ -84,7 +84,6 @@ JoystickDirection calculateJoystickDirection(const Vector3 pos1, const Vector3 p
     float vx = pos2.x - pos1.x;
     float vy = pos2.y - pos1.y;
     float magnitude = sqrtf(vx * vx + vy * vy);
-    LOGI("magnitude: %f", magnitude);
     if (magnitude < JOYSTICK_MIN_MAGNITUDE) {
         return {0.0f, 0.0f};
     }
@@ -187,6 +186,14 @@ std::string getCurrentNameMap() {
 // Hook Functions Implementation
 // ======================================
 
+void (*old_Chat_BNM)(void *, BNM::Structures::Mono::String *);
+
+void Chat_BNM(void *instance, BNM::Structures::Mono::String *message) {
+    LOGI("Chat_BNM called: %s", message->str().c_str());
+
+    old_Chat_BNM(instance, message);
+}
+
 void (*old_FixedUpdate_BNM)(void *);
 
 void FixedUpdate_BNM(void *instance) {
@@ -198,6 +205,8 @@ void FixedUpdate_BNM(void *instance) {
         isHealing = false;
     }
 
+    void *serverVatPhamRois = nullptr;
+    BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverVatPhamRois_Field.GetInfo(), &serverVatPhamRois);
     void *serverEnemy = nullptr;
     BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverEnemy_Field.GetInfo(), &serverEnemy);
     std::vector<void *> enemyVector = convertDictionaryToVector(serverEnemy);
@@ -254,7 +263,6 @@ void FixedUpdate_BNM(void *instance) {
                             }
                         }
                     }
-                    LOGI("minDistance: %f", minDistance);
                     if (minDistance != FLT_MAX) {
                         void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
                         moveTo(joystick, currentPosition, nearestEnemy);
@@ -277,8 +285,6 @@ void FixedUpdate_BNM(void *instance) {
                 }
             }
             if (isAutoPickUp) {
-                void *serverVatPhamRois = nullptr;
-                BNM::PRIVATE_FieldUtils::GetStaticValue(g_serverVatPhamRois_Field.GetInfo(), &serverVatPhamRois);
                 if (serverVatPhamRois != nullptr) {
                     std::vector<void *> vatPhamRoiVector = convertDictionaryToVector(serverVatPhamRois);
                     float minDistance = FLT_MAX;
@@ -286,7 +292,7 @@ void FixedUpdate_BNM(void *instance) {
                     for (const auto &vatPhamRoi: vatPhamRoiVector) {
                         void *transform = g_getTransform_Method[vatPhamRoi]();
                         Vector3 position = g_getPosition_Method[transform]();
-                        position.y = position.y;
+                        LOGI("vatPhamRoi id: %s", GetFieldValue<BNM::Structures::Mono::String *>(vatPhamRoi, "ID", nullptr)->str().c_str());
                         float distance = calculateDistance(currentPosition, position);
                         if (distance < minDistance) {
                             minDistance = distance;
@@ -295,7 +301,7 @@ void FixedUpdate_BNM(void *instance) {
                     }
                     if (minDistance != FLT_MAX) {
                         void *joystick = GetFieldValue<void *>(instance, "joystick", nullptr);
-                        moveTo(joystick, currentPosition, nearestItem);
+//                        moveTo(joystick, currentPosition, nearestItem);
                     }
                 }
             }
@@ -354,6 +360,14 @@ void OnBNMLoaded() {
 
     BNM::Class objectClass("UnityEngine", "Object", unityEngineCore);
     g_get_name_Method = GetMethodByName<BNM::Structures::Mono::String *>(objectClass, "get_name", 0);
+
+    BNM::Class localChat("", "LocalChat", assembly);
+    auto chat_Method = localChat.GetMethod("Chat", 1);
+    if (InvokeHook(chat_Method, Chat_BNM, old_Chat_BNM)) {
+        LOGI(OBFUSCATE("BNM InvokeHook FixedUpdate success"));
+    } else {
+        LOGE(OBFUSCATE("BNM InvokeHook FixedUpdate failed"));
+    }
 
     BNM::Class controlsClass("", "Controls", assembly);
     auto fixedUpdate_Method = controlsClass.GetMethod("FixedUpdate", 0);
